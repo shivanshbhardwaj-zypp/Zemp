@@ -9,6 +9,10 @@
  *        DIGEST_SECRET = the same value as DIGEST_SECRET on the backend
  *   2. Run `sendDeadlineDigest` once and approve the permissions.
  *   3. Run `installDailyTrigger` once — the digest then goes out every morning at ~9 AM.
+ *
+ * Daily report (yesterday's done / late / missed tasks per team):
+ *   1. Add script property REPORT_TO = comma-separated emails, e.g. a@zypp.app,b@zypp.app
+ *   2. Run `sendDailyReport` once to test, then `installDailyReportTrigger` (~8 AM every day).
  */
 function sendDeadlineDigest() {
   var props = PropertiesService.getScriptProperties();
@@ -29,4 +33,25 @@ function installDailyTrigger() {
     if (t.getHandlerFunction() === 'sendDeadlineDigest') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('sendDeadlineDigest').timeBased().everyDays(1).atHour(9).create();
+}
+
+function sendDailyReport() {
+  var props = PropertiesService.getScriptProperties();
+  var to = props.getProperty('REPORT_TO');
+  if (!to) throw new Error('Set the REPORT_TO script property first.');
+  var res = UrlFetchApp.fetch(props.getProperty('ZEMP_API') + '/digest/daily-report', {
+    headers: { 'x-digest-secret': props.getProperty('DIGEST_SECRET') },
+    muteHttpExceptions: true,
+  });
+  if (res.getResponseCode() !== 200) throw new Error('ZEMP returned ' + res.getResponseCode() + ': ' + res.getContentText());
+  var r = JSON.parse(res.getContentText()).data;
+  MailApp.sendEmail({ to: to, subject: r.subject, body: 'Open this email in HTML view to see the report.', htmlBody: r.html, name: 'ZEMP', noReply: true });
+  Logger.log('Sent daily report to ' + to);
+}
+
+function installDailyReportTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'sendDailyReport') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('sendDailyReport').timeBased().everyDays(1).atHour(8).create();
 }

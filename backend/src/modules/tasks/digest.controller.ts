@@ -5,6 +5,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Public } from '../../common/auth.js';
 import { CONFIG, type AppConfig } from '../../config/env.js';
 import { StoreService, type SeedTask } from '../../data/store.service.js';
+import { buildDailyReport, type DailyReportEmail } from './daily-report.js';
 
 interface DigestEmail {
   to: string;
@@ -29,10 +30,7 @@ export class DigestController {
   @Public()
   @Get('deadlines')
   deadlines(@Headers('x-digest-secret') secret?: string): DigestEmail[] {
-    const expected = this.config.DIGEST_SECRET;
-    const ok =
-      !!expected && !!secret && secret.length === expected.length && timingSafeEqual(Buffer.from(secret), Buffer.from(expected));
-    if (!ok) throw new NotFoundException();
+    this.assertSecret(secret);
 
     const now = Date.now();
     const tz = this.store.timeZone;
@@ -65,5 +63,20 @@ export class DigestController {
       push(id, `ZEMP: ${tasks.length} team task(s) overdue or due soon`, 'These tasks you assigned or whose team you lead are overdue or due within 24 hours:', tasks.map((t) => line(t, true)));
     }
     return emails;
+  }
+
+  /** Yesterday's per-team done/late/missed report; the Apps Script mails it to REPORT_TO each morning. */
+  @Public()
+  @Get('daily-report')
+  dailyReport(@Headers('x-digest-secret') secret?: string): DailyReportEmail {
+    this.assertSecret(secret);
+    return buildDailyReport(this.store, new Date());
+  }
+
+  private assertSecret(secret?: string): void {
+    const expected = this.config.DIGEST_SECRET;
+    const ok =
+      !!expected && !!secret && secret.length === expected.length && timingSafeEqual(Buffer.from(secret), Buffer.from(expected));
+    if (!ok) throw new NotFoundException();
   }
 }
