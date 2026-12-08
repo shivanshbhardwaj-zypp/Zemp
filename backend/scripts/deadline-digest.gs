@@ -12,7 +12,7 @@
  *
  * Daily report (yesterday's done / late / missed tasks per team):
  *   1. Add script property REPORT_TO = comma-separated emails, e.g. a@zypp.app,b@zypp.app
- *   2. Run `sendDailyReport` once to test, then `installDailyReportTrigger` (11 AM IST, Tuesday–Saturday;
+ *   2. Run `sendDailyReport` once to test, then `installDailyReportTrigger` (10 AM IST, Tuesday–Saturday;
  *      set the project time zone to India in Project Settings).
  */
 function sendDeadlineDigest() {
@@ -54,9 +54,9 @@ function installDailyReportTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'sendDailyReport') ScriptApp.deleteTrigger(t);
   });
-  // Tue–Sat at 11 AM (project time zone); each run reports the previous day, i.e. Mon–Fri.
+  // Tue–Sat at 10 AM (project time zone); each run reports the previous day, i.e. Mon–Fri.
   [ScriptApp.WeekDay.TUESDAY, ScriptApp.WeekDay.WEDNESDAY, ScriptApp.WeekDay.THURSDAY, ScriptApp.WeekDay.FRIDAY, ScriptApp.WeekDay.SATURDAY]
     .forEach(function (day) {
-      ScriptApp.newTrigger('sendDailyReport').timeBased().onWeekDay(day).atHour(11).create();
+      ScriptApp.newTrigger('sendDailyReport').timeBased().onWeekDay(day).atHour(10).create();
     });
 }
