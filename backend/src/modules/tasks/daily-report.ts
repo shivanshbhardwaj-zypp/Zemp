@@ -56,11 +56,18 @@ export function buildDailyReport(store: StoreService, now: Date): DailyReportEma
     if (!tasks.length) continue;
     const byId = new Map<string, Item[]>();
     for (const t of tasks) byId.set(t.assigneeId, [...(byId.get(t.assigneeId) ?? []), { title: esc(t.title), daily: t.repeatsDaily, outcome: outcome(t) }]);
+    // A current member with nothing due that day uploaded no work: count it as one missed item.
+    for (const m of store.memberships) {
+      const u = store.findUser(m.userId);
+      if (m.teamId === team.id && !m.leftAt && m.userId !== team.ownerId && u?.isActive && !isTestAccount(u) && !byId.has(m.userId))
+        byId.set(m.userId, [{ title: 'No tasks uploaded for the day', daily: false, outcome: 'missed' }]);
+    }
     const members = [...byId].map(([id, items]) => ({ name: store.findUser(id)?.name ?? 'Unknown', items })).sort((a, b) => a.name.localeCompare(b.name));
     const admin = team.ownerId ? store.findUser(team.ownerId)?.name : undefined;
-    const tDone = tasks.filter((t) => outcome(t) !== 'missed').length;
-    const tMissed = tasks.length - tDone;
-    total += tasks.length;
+    const all = members.flatMap((m) => m.items);
+    const tDone = all.filter((x) => x.outcome !== 'missed').length;
+    const tMissed = all.length - tDone;
+    total += all.length;
     done += tDone;
 
     let h = `<div style="background:${C.panel};border-left:6px solid ${C.teal};border-radius:0 12px 12px 0;padding:16px 20px">
@@ -108,7 +115,7 @@ export function buildDailyReport(store: StoreService, now: Date): DailyReportEma
 
     const stat = (n: string | number, l: string, col: string) =>
       `<td style="background:${C.panel};border-top:5px solid ${col};border-radius:0 0 8px 8px;text-align:center;padding:8px 0"><div style="font-size:30px;font-weight:800;color:${C.ink}">${n}</div><div style="font-size:13px;color:${C.muted}">${l}</div></td>`;
-    h += `<table width="100%" cellspacing="6" style="margin-top:18px"><tr>${stat(tasks.length, 'Tasks Due', C.blue!)}${stat(tDone, 'Completed', C.green!)}${stat(tMissed, 'Missed', C.red!)}${stat(`${Math.round((100 * tDone) / tasks.length)}%`, 'Completion', C.teal!)}</tr></table>
+    h += `<table width="100%" cellspacing="6" style="margin-top:18px"><tr>${stat(all.length, 'Tasks Due', C.blue!)}${stat(tDone, 'Completed', C.green!)}${stat(tMissed, 'Missed', C.red!)}${stat(`${Math.round((100 * tDone) / all.length)}%`, 'Completion', C.teal!)}</tr></table>
       <div style="border-top:1px solid ${C.line};margin-top:14px;padding-top:12px;text-align:center;color:${C.muted};font-size:13px">${esc(team.name)} Team · ZEMP · ${fmt({ day: 'numeric', month: 'short', year: 'numeric' })}</div>`;
     cards.push(`<div style="max-width:680px;margin:0 auto 28px;background:${C.bg};padding:28px">${h}</div>`);
   }
