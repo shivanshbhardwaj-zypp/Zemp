@@ -6,6 +6,8 @@ import { isTestAccount } from '../reports/team-report.js';
 export interface DailyReportEmail {
   subject: string;
   html: string;
+  /** The same report drawn as SVG, for a PNG attachment. */
+  svg: string;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -30,6 +32,19 @@ const row = (title: string, sub: string, right: string, border: string, alert: b
     <td style="padding:8px 14px"><div style="font-size:16px;${alert ? 'color:#ff6b70;font-weight:700' : `color:${C.ink}`}">${title}</div><div style="font-size:13px;color:${alert ? '#f0a0a3' : C.muted}">${sub}</div></td>
     <td style="padding:8px 14px;text-align:right;width:1%">${right}</td></tr></table>`;
 
+// --- SVG card (same layout as the HTML, fixed 740px width; sharp turns it into a PNG) ---
+const W = 740, X = 28, IW = W - 2 * X;
+const FONT = 'DejaVu Sans, Segoe UI, Arial, sans-serif';
+// shortcut: long titles are cut at 60 chars (no wrapping), fine for task titles; wrap if longer text appears.
+const cut = (s: string, n = 60) => (s.length > n ? s.slice(0, n).replace(/&[a-z#0-9]*$/i, '') + '…' : s);
+const tx = (x: number, y: number, size: number, fill: string, text: string, extra = '') =>
+  `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" ${extra}>${text}</text>`;
+const pill = (xRight: number, y: number, text: string, k: keyof typeof TAG) => {
+  const w = text.length * 8 + 18;
+  return `<rect x="${xRight - w}" y="${y - 15}" width="${w}" height="22" rx="6" fill="${TAG[k][0]}"/>` +
+    tx(xRight - w / 2, y + 1, 12, TAG[k][1], text, 'font-weight="800" text-anchor="middle"');
+};
+
 type Outcome = 'done' | 'late' | 'missed';
 interface Item { title: string; daily: boolean; outcome: Outcome }
 
@@ -49,8 +64,9 @@ export function buildDailyReport(store: StoreService, now: Date): DailyReportEma
     (t) => t.status !== 'CANCELLED' && t.dueAt >= from && t.dueAt < to && !isTestAccount(store.findUser(t.assigneeId)),
   );
 
-  let total = 0, done = 0;
+  let total = 0, done = 0, sy = 16;
   const cards: string[] = [];
+  const svgCards: string[] = [];
   for (const team of [...store.teams].sort((a, b) => a.name.localeCompare(b.name))) {
     const tasks = due.filter((t) => t.teamId === team.id);
     if (!tasks.length) continue;
@@ -117,11 +133,82 @@ export function buildDailyReport(store: StoreService, now: Date): DailyReportEma
       `<td style="background:${C.panel};border-top:5px solid ${col};border-radius:0 0 8px 8px;text-align:center;padding:8px 0"><div style="font-size:30px;font-weight:800;color:${C.ink}">${n}</div><div style="font-size:13px;color:${C.muted}">${l}</div></td>`;
     h += `<table width="100%" cellspacing="6" style="margin-top:18px"><tr>${stat(all.length, 'Tasks Due', C.blue!)}${stat(tDone, 'Completed', C.green!)}${stat(tMissed, 'Missed', C.red!)}${stat(`${Math.round((100 * tDone) / all.length)}%`, 'Completion', C.teal!)}</tr></table>
       <div style="border-top:1px solid ${C.line};margin-top:14px;padding-top:12px;text-align:center;color:${C.muted};font-size:13px">${esc(team.name)} Team · ZEMP · ${fmt({ day: 'numeric', month: 'short', year: 'numeric' })}</div>`;
+    // SVG version of this card.
+    let y = 28;
+    const g: string[] = [];
+    const sec = (text: string, color: string) => {
+      g.push(`<rect x="${X}" y="${y}" width="${IW}" height="30" fill="${C.panel2}"/><rect x="${X}" y="${y}" width="5" height="30" fill="${color}"/>`,
+        tx(X + 18, y + 20, 14, color, text, 'font-weight="700" letter-spacing="0.7"'));
+      y += 36;
+    };
+    const srow = (title: string, sub: string, right: (ty: number) => string, border: string, alert: boolean) => {
+      g.push(`<rect x="${X}" y="${y}" width="${IW}" height="50" fill="${alert ? '#2a0f14' : C.panel2}"/><rect x="${X}" y="${y}" width="5" height="50" fill="${alert ? C.red : border}"/>`,
+        tx(X + 18, y + 22, 16, alert ? '#ff6b70' : C.ink!, cut(title), alert ? 'font-weight="700"' : ''),
+        tx(X + 18, y + 40, 13, alert ? '#f0a0a3' : C.muted!, cut(sub, 80)), right(y + 30));
+      y += 56;
+    };
+    g.push(`<rect x="${X}" y="${y}" width="${IW}" height="96" rx="12" fill="${C.panel}"/><rect x="${X}" y="${y}" width="6" height="96" fill="${C.teal}"/>`,
+      tx(X + 26, y + 26, 13, C.muted!, `${longDate} · ${weekday}`, 'letter-spacing="0.8"'),
+      tx(X + 26, y + 60, 30, C.ink!, `${esc(team.name)} Team Report`, 'font-weight="800"'),
+      tx(X + 26, y + 84, 15, C.muted!, `Daily report · ${members.length} member${members.length === 1 ? '' : 's'} active${admin ? ` · Admin: ${esc(admin)}` : ''}`),
+      `<rect x="${X + IW - 66}" y="${y + 14}" width="50" height="46" rx="8" fill="#1b2c52"/>`,
+      tx(X + IW - 41, y + 35, 18, C.teal!, fmt({ day: 'numeric' }), 'font-weight="800" text-anchor="middle"'),
+      tx(X + IW - 41, y + 52, 13, C.muted!, fmt({ month: 'short' }).toUpperCase(), 'text-anchor="middle"'));
+    y += 112;
+    if (daily.length) {
+      sec('DAILY COMMITMENTS', C.amber!);
+      daily.forEach(({ m, list }, i) => {
+        const ok = list.filter((x) => x.outcome !== 'missed'), miss = list.filter((x) => x.outcome === 'missed');
+        const titles = (l: Item[]) => l.map((x) => x.title).join(' · ');
+        const none = !ok.length;
+        srow(esc(first(m.name)), none ? `Not done: ${titles(list)}` : miss.length ? `Missed: ${titles(miss)}` : `All done: ${titles(list)}`,
+          (ty) => pill(X + IW - 14, ty, `${ok.length} / ${list.length} DONE`, miss.length ? 'miss' : 'done'), C[PERSON[i % PERSON.length]!]!, none);
+      });
+    }
+    if (tMissed) {
+      sec(`MISSED TASKS · ${tMissed}`, '#ff8a8e');
+      for (const m of members) for (const x of m.items) if (x.outcome === 'missed')
+        srow(x.title, `${esc(first(m.name))}${x.daily ? ' · daily task' : ''}`, (ty) => pill(X + IW - 14, ty, 'MISSED', 'miss'), C.red!, true);
+    }
+    sec('COMPLETED WORK', '#c4b5fd');
+    members.forEach((m, i) => {
+      const c = PERSON[i % PERSON.length]!, [bg, fg] = AV[c]!;
+      const ok = m.items.filter((x) => x.outcome !== 'missed').length;
+      if (i) { g.push(`<rect x="${X + 6}" y="${y + 4}" width="${IW - 12}" height="1" fill="${C.line}"/>`); y += 10; }
+      g.push(`<circle cx="${X + 28}" cy="${y + 28}" r="22" fill="${bg}"/>`, tx(X + 28, y + 34, 16, fg, initials(m.name), 'font-weight="800" text-anchor="middle"'),
+        tx(X + 62, y + 26, 22, C.ink!, esc(first(m.name)), 'font-weight="800"'), `<rect x="${X + 62}" y="${y + 31}" width="${first(m.name).length * 14}" height="3" fill="${C[c]}"/>`,
+        tx(X + 62, y + 50, 13, C.muted!, `${ok} done, ${m.items.length - ok} missed · ${Math.round((100 * ok) / m.items.length)}%`));
+      y += 64;
+      for (const x of [...m.items].sort((a, b) => Number(a.outcome === 'missed') - Number(b.outcome === 'missed'))) {
+        const miss = x.outcome === 'missed', col = miss ? C.red! : C[c]!;
+        g.push(`<rect x="${X + 14}" y="${y}" width="4" height="24" fill="${col}"/><circle cx="${X + 32}" cy="${y + 12}" r="4" fill="${col}"/>`,
+          tx(X + 44, y + 17, 15, miss ? '#ff8a8e' : C.ink!, cut(x.title, 56) + (x.daily ? ' (daily)' : '')),
+          pill(X + IW - 14, y + 16, miss ? 'MISSED' : x.outcome === 'late' ? 'DONE LATE' : 'DONE', miss ? 'miss' : x.outcome === 'late' ? 'late' : 'done'));
+        y += 30;
+      }
+    });
+    y += 14;
+    const sw = (IW - 18) / 4;
+    ([[all.length, 'Tasks Due', C.blue], [tDone, 'Completed', C.green], [tMissed, 'Missed', C.red], [`${Math.round((100 * tDone) / all.length)}%`, 'Completion', C.teal]] as const)
+      .forEach(([n, l, col], i) => {
+        const sx = X + i * (sw + 6);
+        g.push(`<rect x="${sx}" y="${y}" width="${sw}" height="74" rx="6" fill="${C.panel}"/><rect x="${sx}" y="${y}" width="${sw}" height="5" fill="${col}"/>`,
+          tx(sx + sw / 2, y + 44, 30, C.ink!, String(n), 'font-weight="800" text-anchor="middle"'), tx(sx + sw / 2, y + 64, 13, C.muted!, l, 'text-anchor="middle"'));
+      });
+    y += 90;
+    g.push(`<rect x="${X}" y="${y}" width="${IW}" height="1" fill="${C.line}"/>`,
+      tx(W / 2, y + 26, 13, C.muted!, `${esc(team.name)} Team · ZEMP · ${fmt({ day: 'numeric', month: 'short', year: 'numeric' })}`, 'text-anchor="middle"'));
+    y += 44;
+    svgCards.push(`<g transform="translate(0,${sy})">${g.join('')}</g>`);
+    sy += y + 16;
+
     cards.push(`<div style="max-width:680px;margin:0 auto 28px;background:${C.bg};padding:28px">${h}</div>`);
   }
 
   const html = `<div style="background:${C.bg};padding:16px 0;font-family:Segoe UI,Arial,sans-serif">${
     cards.join('') || `<p style="color:${C.muted};text-align:center">No tasks were due on ${longDate}.</p>`}</div>`;
   const missed = total - done;
-  return { subject: `ZEMP Daily Report — ${weekday}, ${longDate}: ${done}/${total} done${missed ? `, ${missed} missed` : ''}`, html };
+  if (!svgCards.length) { svgCards.push(tx(W / 2, 60, 15, C.muted!, `No tasks were due on ${longDate}.`, 'text-anchor="middle"')); sy = 100; }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${sy}" font-family="${FONT}"><rect width="100%" height="100%" fill="${C.bg}"/>${svgCards.join('')}</svg>`;
+  return { subject: `ZEMP Daily Report — ${weekday}, ${longDate}: ${done}/${total} done${missed ? `, ${missed} missed` : ''}`, html, svg };
 }

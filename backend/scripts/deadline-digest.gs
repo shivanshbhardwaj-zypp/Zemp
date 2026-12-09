@@ -46,7 +46,8 @@ function sendDailyReport() {
   });
   if (res.getResponseCode() !== 200) throw new Error('ZEMP returned ' + res.getResponseCode() + ': ' + res.getContentText());
   var r = JSON.parse(res.getContentText()).data;
-  MailApp.sendEmail({ to: to, subject: r.subject, body: 'Open this email in HTML view to see the report.', htmlBody: r.html, name: 'ZEMP', noReply: true });
+  MailApp.sendEmail({ to: to, subject: r.subject, body: 'Open this email in HTML view to see the report.', htmlBody: r.html, name: 'ZEMP', noReply: true,
+    attachments: r.png ? [Utilities.newBlob(Utilities.base64Decode(r.png), 'image/png', 'ZEMP-Daily-Report.png')] : [] });
   Logger.log('Sent daily report to ' + to);
 }
 

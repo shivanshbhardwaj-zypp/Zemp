@@ -2,10 +2,11 @@ import { Controller, Get, Headers, Inject, NotFoundException } from '@nestjs/com
 import { ApiExcludeController } from '@nestjs/swagger';
 import { DAY_MS, isOpenStatus, toDateTimeInput } from '@zemp/shared';
 import { timingSafeEqual } from 'node:crypto';
+import sharp from 'sharp';
 import { Public } from '../../common/auth.js';
 import { CONFIG, type AppConfig } from '../../config/env.js';
 import { StoreService, type SeedTask } from '../../data/store.service.js';
-import { buildDailyReport, type DailyReportEmail } from './daily-report.js';
+import { buildDailyReport } from './daily-report.js';
 
 interface DigestEmail {
   to: string;
@@ -68,9 +69,12 @@ export class DigestController {
   /** Yesterday's per-team done/late/missed report; the Apps Script mails it to REPORT_TO each morning. */
   @Public()
   @Get('daily-report')
-  dailyReport(@Headers('x-digest-secret') secret?: string): DailyReportEmail {
+  async dailyReport(@Headers('x-digest-secret') secret?: string): Promise<{ subject: string; html: string; png: string }> {
     this.assertSecret(secret);
-    return buildDailyReport(this.store, new Date());
+    const { subject, html, svg } = buildDailyReport(this.store, new Date());
+    // PNG (base64) of the same card, attached to the email by the Apps Script.
+    const png = (await sharp(Buffer.from(svg), { density: 144 }).png().toBuffer()).toString('base64');
+    return { subject, html, png };
   }
 
   private assertSecret(secret?: string): void {
